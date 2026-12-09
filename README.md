@@ -110,7 +110,19 @@ Beringersteenweg 14. Al de rest van de site blijft gewone bestanden uit `dist/`.
 Het script heeft een Google-sleutel nodig (Routes API). Die staat **nooit** in deze repo,
 alleen bij Cloudflare: Worker **`moda-transport`** → **Settings** → **Variables and
 Secrets** → **Add** → type **Secret**, naam **`GOOGLE_MAPS_API_KEY`**. Zonder sleutel
-antwoordt `/api/route` met `geen_sleutel`.
+antwoordt `/api/route` met `geen_sleutel`. Beperk de sleutel bij Google met **API
+restriction** tot alleen de **Routes API** (geen "Websites"- of "IP addresses"-beperking:
+de sleutel wordt vanuit Cloudflare gebruikt, niet vanuit de browser).
+
+Om zeker onder de 10.000 gratis routes per maand van Google te blijven:
+
+- **Dagteller:** hoogstens `DAILY_GOOGLE_LIMIT` vragen aan Google per dag (in
+  `wrangler.jsonc`, standaard 300, dus hoogstens 9.300 per maand). Daarboven vraagt het
+  script niets meer aan Google en antwoordt het `dagelijks_maximum`.
+- **Geheugen:** de vaste rit Moda ↔ luchthaven wordt een week onthouden, zodat een
+  prijsberekening meestal maar één vraag aan Google kost.
+
+Beide zitten in een Durable Object (`RouteBudget`), zodat de teller overal exact klopt.
 
 Bij een overdracht maakt de nieuwe eigenaar een eigen Google-project en sleutel aan, en
 vervang je alleen die ene waarde in Cloudflare. Aan de code verandert niets.
