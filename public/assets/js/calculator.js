@@ -1,5 +1,6 @@
 /* =========================================================
-   MODA TRAVEL — Prijscalculator + adres-autocomplete
+   MODA — Prijscalculator + adres-autocomplete
+   (adressen via het Vlaamse adressenregister, zie adresregister.js)
    ---------------------------------------------------------
    👉 HIER PAS JE DE PRIJZEN & INSTELLINGEN AAN.
    Alle bedragen staan in het CONFIG-blok hieronder.
@@ -126,63 +127,22 @@ function initCalc() {
 
   /* ===================== GEOCODING ===================== */
 
-  function formatSuggestion(p) {
-    const street = p.name || p.street || "";
-    const line1  = [street, p.housenumber].filter(Boolean).join(" ") || (p.city || "");
-    const line2  = [p.postcode, p.city].filter(Boolean).join(" ");
-    return { line1, line2, full: [line1, line2].filter(Boolean).join(", ") };
-  }
-
+  // Een huisnummer dat de bezoeker zelf typte ("Paalseweg 30" → "30").
+  // Vier cijfers op zich zijn eerder een postcode dan een huisnummer.
   function extractHouseNumber(text) {
     const m = text.match(/\b(\d+\s?[a-zA-Z]?(?:\s?bus\s?\w+)?)\b/i);
-    return m ? m[1].trim() : "";
+    if (!m) return "";
+    const nr = m[1].trim();
+    return /^\d{4}$/.test(nr) ? "" : nr;
   }
 
-  // Adressuggesties via Photon (gratis, voor type-ahead, OpenStreetMap)
-  async function searchAddresses(query) {
-    const c = MODA_CALC.company;
-    const url = "https://photon.komoot.io/api/?limit=6&lang=default" +
-                "&lat=" + c.lat + "&lon=" + c.lon + "&location_bias_scale=0.5" +
-                "&q=" + encodeURIComponent(query);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("network");
-    const data = await res.json();
-    return (data.features || [])
-      .filter(f => (f.properties.countrycode || "").toUpperCase() === "BE")
-      .map(f => {
-        const p = f.properties;
-        const s = formatSuggestion(p);
-        return {
-          ...s,
-          street: p.name || p.street || "",
-          housenumber: p.housenumber || "",
-          postcode: p.postcode || "",
-          city: p.city || "",
-          lat: f.geometry.coordinates[1],
-          lon: f.geometry.coordinates[0],
-        };
-      })
-      .filter(s => s.full)
-      .filter((s, i, arr) => arr.findIndex(x => x.full === s.full) === i);
+  // Adressuggesties via het Vlaamse adressenregister (adresregister.js)
+  function searchAddresses(query) {
+    return window.ModaAdres.suggest(query);
   }
 
-  // Fallback-geocoder (Nominatim) met slimme terugval
-  async function geocode(query) {
-    const url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=be&q=" +
-                encodeURIComponent(query);
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
-    try {
-      const res = await fetch(url, { signal: ctrl.signal });
-      if (!res.ok) throw new Error("network");
-      const data = await res.json();
-      if (!data.length) return null;
-      return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
+  // Vrij getypt adres (niet uit de lijst gekozen): opzoeken in hetzelfde
+  // register, desnoods zonder busletter of huisnummer.
   async function geocodeRobust(text) {
     const variants = [];
     const add = v => { v = (v || "").trim().replace(/\s{2,}/g, " ").replace(/^,|,$/g, "").trim(); if (v && !variants.includes(v)) variants.push(v); };
@@ -190,14 +150,17 @@ function initCalc() {
     add(text.replace(/(\d+)\s?[a-zA-Z]\b/, "$1"));         // 30A → 30
     add(text.replace(/\b\d+\s?[a-zA-Z]?\b\s*,?\s*/, ""));  // huisnummer weglaten
     for (const q of variants) {
-      const coords = await geocode(q);
-      if (coords) return coords;
+      try {
+        const loc = await window.ModaAdres.locate(q);
+        if (loc) return { lat: loc.lat, lon: loc.lon };
+      } catch (e) { /* register antwoordt niet: volgende proberen */ }
     }
     return null;
   }
 
-  // Coördinaten van een veld: eerst de gekozen suggestie, anders geocoden
+  // Coördinaten van een veld: eerst de gekozen suggestie, anders opzoeken
   async function resolveLocation(input) {
+    if (input._locating) { try { await input._locating; } catch (e) { /* zie hieronder */ } }
     if (input._coords) return input._coords;
     return await geocodeRobust(input.value.trim());
   }
@@ -216,6 +179,14 @@ function initCalc() {
       suggestions = [];
       input.setAttribute("aria-expanded", "false");
     }
+    // Een melding in de lijst ("Zoeken…", "Geen adres gevonden…"), niet aanklikbaar.
+    function status(text) {
+      suggestions = [];
+      activeIndex = -1;
+      list.innerHTML = `<li class="autocomplete__status" role="status">${text}</li>`;
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "false");
+    }
     function render(items) {
       suggestions = items;
       activeIndex = -1;
@@ -231,22 +202,34 @@ function initCalc() {
     function pick(i) {
       const s = suggestions[i];
       if (!s) return;
-      let streetLine = s.line1;                 // "straat huisnummer" (of stad als terugval)
-      let full = s.full;
-      if (!s.housenumber && s.street) {
+
+      // Alleen een straat gekozen: het huisnummer moet er nog bij. De
+      // cursor komt op de plaats van het nummer; typte de bezoeker het al,
+      // dan zoeken we meteen het volledige adres.
+      if (s.kind === "straat") {
         const nr = extractHouseNumber(input.value);
-        if (nr) { streetLine = `${s.street} ${nr}`; full = [streetLine, s.line2].filter(Boolean).join(", "); }
+        close();
+        window.ModaAdres.fillStreet(input, s, nr);
+        if (nr) input.dispatchEvent(new Event("input"));
+        return;
       }
-      input.value = full;
-      input._coords = { lat: s.lat, lon: s.lon };
+
+      input.value = s.full;
       input._postcode = s.postcode || "";
       // Nette adresregel ZONDER postcode (voor het boekingsformulier):
-      // "straat huisnummer, gemeente" — vermijd dubbele stad bij terugval.
-      input._cleanAddress = [streetLine, s.city]
-        .filter(Boolean)
-        .filter((v, k, arr) => arr.indexOf(v) === k)
-        .join(", ");
+      // "straat huisnummer, gemeente".
+      input._cleanAddress = s.kind === "gemeente" ? s.city : `${s.line1}, ${s.city}`;
+      input._coords = null;
       close();
+
+      // De exacte plaats ophalen. resolveLocation() wacht hierop.
+      const picked = input.value;
+      input._locating = window.ModaAdres.locate(s.query).then(loc => {
+        if (loc && input.value === picked) {
+          input._coords = { lat: loc.lat, lon: loc.lon };
+          if (!input._postcode && loc.postcode) input._postcode = loc.postcode;
+        }
+      });
     }
     function setActive(i) {
       const els = list.querySelectorAll(".autocomplete__item");
@@ -259,15 +242,24 @@ function initCalc() {
       input._coords = null;
       input._postcode = null;
       input._cleanAddress = null;
+      input._locating = null;
       const q = input.value.trim();
       clearTimeout(debounce);
       if (q.length < 3) { close(); return; }
       debounce = setTimeout(async () => {
+        // "Zoeken…" alleen tonen als het register niet meteen antwoordt.
+        const slow = setTimeout(() => { if (input.value.trim() === q) status("Zoeken…"); }, 400);
         try {
           const items = await searchAddresses(q);
-          if (input.value.trim() === q) render(items);
-        } catch (e) { close(); }
-      }, 280);
+          if (input.value.trim() !== q) return;
+          if (items.length) render(items);
+          else status("Geen adres gevonden. We vinden adressen in Vlaanderen en Brussel.");
+        } catch (e) {
+          if (input.value.trim() === q) status("Adressen zoeken lukt nu niet. Typ je volledige adres, dan zoeken we het op bij het berekenen.");
+        } finally {
+          clearTimeout(slow);
+        }
+      }, 200);
     });
     input.addEventListener("keydown", (e) => {
       if (list.hidden) return;
@@ -348,7 +340,7 @@ function initCalc() {
       <div class="calc__state calc__state--warn">
         <span class="calc__emoji">🤔</span>
         <h3>Adres niet gevonden</h3>
-        <p>Kies je adres uit de suggestielijst terwijl je typt, of neem gerust even contact op.</p>
+        <p>Kies je adres uit de suggestielijst terwijl je typt. We vinden adressen in Vlaanderen en Brussel. Woon je elders, of lukt het niet? Bel ons gerust even.</p>
         <div class="calc__actions">
           <a href="tel:${MODA_CALC.phone}" class="btn btn--primary">📞 Bel ${MODA_CALC.phoneNice}</a>
         </div>

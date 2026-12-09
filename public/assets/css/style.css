@@ -421,6 +421,7 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.12; font-weight: 
 .autocomplete__item.is-active { background: rgba(225,29,42,.16); }
 .autocomplete__line1 { color: var(--text-strong); font-size: .95rem; font-weight: 500; }
 .autocomplete__line2 { color: var(--muted); font-size: .82rem; }
+.autocomplete__status { padding: 10px 13px; color: var(--muted); font-size: .88rem; cursor: default; }
 
 /* Tussenstop toevoegen (subtiel, groen accent) */
 .calc__addstop {

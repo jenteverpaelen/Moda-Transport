@@ -1,47 +1,17 @@
 /* =========================================================
-   MODA — Adres-autocomplete voor het contactformulier
+   MODA — Adres-autocomplete voor het boekingsformulier
    ---------------------------------------------------------
    Terwijl de bezoeker het ophaaladres typt, verschijnen echte
-   adressuggesties (via Photon / OpenStreetMap, gratis). Kiest
-   men een adres, dan wordt de POSTCODE automatisch ingevuld.
+   adressen uit het Vlaamse adressenregister (zie
+   adresregister.js). Kiest men een adres, dan wordt de
+   POSTCODE automatisch ingevuld.
    ========================================================= */
 (function () {
-  // Zoekopdracht wordt licht "gebiast" richting Heusden-Zolder
-  // zodat lokale adressen bovenaan komen.
-  var BIAS = { lat: 51.0271799, lon: 5.2654197 };
-
-  function searchAddresses(query) {
-    var url = "https://photon.komoot.io/api/?limit=6&lang=default" +
-              "&lat=" + BIAS.lat + "&lon=" + BIAS.lon + "&location_bias_scale=0.5" +
-              "&q=" + encodeURIComponent(query);
-    return fetch(url)
-      .then(function (res) { if (!res.ok) throw new Error("network"); return res.json(); })
-      .then(function (data) {
-        return (data.features || [])
-          .filter(function (f) { return (f.properties.countrycode || "").toUpperCase() === "BE"; })
-          .map(function (f) {
-            var p = f.properties;
-            var street = p.name || p.street || "";
-            var line1 = [street, p.housenumber].filter(Boolean).join(" ") || (p.city || "");
-            var line2 = [p.postcode, p.city].filter(Boolean).join(" ");
-            return {
-              street: street,
-              housenumber: p.housenumber || "",
-              postcode: p.postcode || "",
-              city: p.city || "",
-              line1: line1,
-              line2: line2,
-              full: [line1, line2].filter(Boolean).join(", ")
-            };
-          })
-          .filter(function (s) { return s.line1; })
-          .filter(function (s, i, arr) { return arr.findIndex(function (x) { return x.full === s.full; }) === i; });
-      });
-  }
-
   function extractHouseNumber(text) {
     var m = text.match(/\b(\d+\s?[a-zA-Z]?(?:\s?bus\s?\w+)?)\b/i);
-    return m ? m[1].trim() : "";
+    if (!m) return "";
+    var nr = m[1].trim();
+    return /^\d{4}$/.test(nr) ? "" : nr;   // vier cijfers = eerder een postcode
   }
 
   function attach(input, list, onSelect) {
@@ -49,6 +19,13 @@
 
     function close() {
       list.hidden = true; list.innerHTML = ""; active = -1; items = [];
+      input.setAttribute("aria-expanded", "false");
+    }
+    // Een melding in de lijst ("Zoeken…", "Geen adres gevonden…"), niet aanklikbaar.
+    function status(text) {
+      items = []; active = -1;
+      list.innerHTML = '<li class="autocomplete__status" role="status">' + text + '</li>';
+      list.hidden = false;
       input.setAttribute("aria-expanded", "false");
     }
     function render(arr) {
@@ -64,10 +41,18 @@
     }
     function pick(i) {
       var s = items[i]; if (!s) return;
-      var hn = s.housenumber;
-      if (!hn) { var typed = extractHouseNumber(input.value); if (typed) hn = typed; }
-      var addr = [[s.street, hn].filter(Boolean).join(" "), s.city].filter(Boolean).join(", ");
-      input.value = addr || s.full;
+
+      // Alleen een straat gekozen: het huisnummer moet er nog bij.
+      if (s.kind === "straat") {
+        var nr = extractHouseNumber(input.value);
+        close();
+        window.ModaAdres.fillStreet(input, s, nr);
+        if (nr) input.dispatchEvent(new Event("input"));
+        return;
+      }
+
+      // Adresregel zonder postcode: die komt in een apart veld.
+      input.value = s.kind === "gemeente" ? s.city : s.line1 + ", " + s.city;
       close();
       if (typeof onSelect === "function") onSelect(s);
     }
@@ -83,10 +68,19 @@
       clearTimeout(debounce);
       if (q.length < 3) { close(); return; }
       debounce = setTimeout(function () {
-        searchAddresses(q)
-          .then(function (r) { if (input.value.trim() === q) render(r); })
-          .catch(function () { close(); });
-      }, 280);
+        // "Zoeken…" alleen tonen als het register niet meteen antwoordt.
+        var slow = setTimeout(function () { if (input.value.trim() === q) status("Zoeken…"); }, 400);
+        window.ModaAdres.suggest(q)
+          .then(function (r) {
+            if (input.value.trim() !== q) return;
+            if (r.length) render(r);
+            else status("Geen adres gevonden. We vinden adressen in Vlaanderen en Brussel.");
+          })
+          .catch(function () {
+            if (input.value.trim() === q) status("Adressen zoeken lukt nu niet. Typ je adres gewoon volledig.");
+          })
+          .then(function () { clearTimeout(slow); });
+      }, 200);
     });
     input.addEventListener("keydown", function (e) {
       if (list.hidden) return;
@@ -112,7 +106,12 @@
     var postcode = document.getElementById("postcode");
     if (from && list) {
       attach(from, list, function (s) {
-        if (postcode && s.postcode) postcode.value = s.postcode;
+        if (!postcode) return;
+        if (s.postcode) { postcode.value = s.postcode; return; }
+        // Gemeente zonder postcode in de suggestie: even opzoeken.
+        window.ModaAdres.locate(s.query)
+          .then(function (loc) { if (loc && loc.postcode) postcode.value = loc.postcode; })
+          .catch(function () { /* postcode dan zelf in te vullen */ });
       });
     }
   });
