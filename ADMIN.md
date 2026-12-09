@@ -33,36 +33,41 @@ Er zijn twee knoppen.
 
 Een token is zoals een wachtwoord: niet doorsturen en nergens anders invullen.
 
-### "Sign In with GitHub" — nog in te stellen
+### "Sign In with GitHub" — één klik
 
-Deze knop heeft een klein inlogscriptje op Cloudflare nodig, met de naam
-**`sveltia-cms-auth`** op het adres `https://sveltia-cms-auth.jenteverpaelen2.workers.dev`
-(dat adres staat al in `public/admin/config.yml`). Dat scriptje bestaat nog niet. Zolang
-het er niet is, geeft deze knop een foutmelding; gebruik dan de token hierboven.
+Deze knop gebruikt een klein inlogscriptje op Cloudflare: de Worker
+**`sveltia-cms-auth`** op `https://sveltia-cms-auth.jenteverpaelen2.workers.dev` (dat adres
+staat in `public/admin/config.yml`). Het is de officiële code van
+<https://github.com/sveltia/sveltia-cms-auth> (`src/index.js`, ongewijzigd), op 9 december
+2026 met `wrangler deploy` geplaatst, met `ALLOWED_DOMAINS` als gewone variabele.
 
-Instellen gaat zo:
+Ben je in je browser al aangemeld bij GitHub, dan is het één klik. De eerste keer vraagt
+GitHub nog één keer om **Authorize**. Daarna onthoudt het beheerscherm je: de volgende keer
+zit je er meteen in.
 
-1. **Het scriptje plaatsen:** op <https://github.com/sveltia/sveltia-cms-auth> op
-   **Deploy to Cloudflare Workers** klikken, met het Cloudflare-account waar ook
-   `moda-transport` op staat. Geef het de naam `sveltia-cms-auth`.
-2. **Een inlogapp bij GitHub:** GitHub → **Settings → Developer settings → OAuth Apps →
-   New OAuth App**:
+Het scriptje heeft daarvoor een inlogapp bij GitHub nodig:
+
+1. **De inlogapp bij GitHub:** GitHub → **Settings → Developer settings → OAuth Apps →
+   New OAuth App** (<https://github.com/settings/applications/new>):
    - **Application name:** `Moda beheerscherm`
    - **Homepage URL:** `https://transportdemo.vpsites.be`
    - **Authorization callback URL:** `https://sveltia-cms-auth.jenteverpaelen2.workers.dev/callback`
 
    Daarna **Generate a new client secret** en de Client ID en het secret noteren.
-3. **De sleutels bij het scriptje zetten:** in Cloudflare bij de Worker
-   `sveltia-cms-auth` → **Settings → Variables and Secrets**:
+2. **De twee sleutels bij het scriptje zetten:** in Cloudflare bij de Worker
+   `sveltia-cms-auth` → **Settings → Variables and Secrets → Add**, allebei van het type
+   **Secret** (een gewone variabele wordt bij een volgende `wrangler deploy` gewist):
 
    | Naam | Waarde |
    | --- | --- |
    | `GITHUB_CLIENT_ID` | de Client ID |
-   | `GITHUB_CLIENT_SECRET` | het client secret (als **Secret**) |
-   | `ALLOWED_DOMAINS` | `transportdemo.vpsites.be, moda-transport.jenteverpaelen2.workers.dev, moda-sneltransport.be, www.moda-sneltransport.be` |
+   | `GITHUB_CLIENT_SECRET` | het client secret |
 
-   `ALLOWED_DOMAINS` zorgt dat enkel deze sites het scriptje kunnen gebruiken. Komt de
-   site later op een ander adres, voeg dat adres hier toe.
+   Daarna **Deploy** klikken.
+
+`ALLOWED_DOMAINS` staat er al: `transportdemo.vpsites.be, moda-transport.jenteverpaelen2.workers.dev,
+moda-sneltransport.be, www.moda-sneltransport.be`. Zo kunnen enkel deze sites het scriptje
+gebruiken. Komt de site later op een ander adres, voeg dat adres hier toe.
 
 ---
 
