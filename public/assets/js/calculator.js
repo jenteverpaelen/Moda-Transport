@@ -312,6 +312,137 @@ function initCalc() {
     return [...stopsBox.querySelectorAll(".calc__stop-input")].filter(i => i.value.trim());
   }
 
+  const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const scrollBehavior = prefersReduced ? "auto" : "smooth";
+
+  /* ===================== ZOEKBALK IN DE HERO ===================== */
+  // Vult de calculator hieronder in en rekent meteen.
+  const quick = document.getElementById("quickForm");
+  if (quick) {
+    const qAirport   = document.getElementById("q-airport");
+    const qAddress   = document.getElementById("q-address");
+    const qList      = document.getElementById("q-ac-list");
+    const qPax       = document.getElementById("q-pax");
+    const qAddrLabel = document.getElementById("q-address-label");
+    const Q_LABELS   = { naar: "Ophaaladres", van: "Afzetadres", retour: "Uw adres" };
+
+    makeAutocomplete(qAddress, qList);
+
+    const qTrip = () => (quick.querySelector("input[name='qtrip']:checked") || {}).value || "naar";
+    quick.querySelectorAll("input[name='qtrip']").forEach(r => r.addEventListener("change", () => {
+      if (qAddrLabel) qAddrLabel.textContent = Q_LABELS[qTrip()] || Q_LABELS.naar;
+    }));
+
+    // Personen: knoppen − en +, altijd tussen 1 en 8
+    const clampPax = v => Math.min(8, Math.max(1, parseInt(v, 10) || 1));
+    const stepBtns = quick.querySelectorAll(".quick__step");
+    function syncPax() {
+      qPax.value = clampPax(qPax.value);
+      stepBtns.forEach(b => {
+        const n = +qPax.value;
+        b.disabled = (b.dataset.step === "-1" && n <= 1) || (b.dataset.step === "1" && n >= 8);
+      });
+    }
+    stepBtns.forEach(b => b.addEventListener("click", () => {
+      qPax.value = clampPax(+qPax.value + +b.dataset.step);
+      syncPax();
+    }));
+    qPax.addEventListener("change", syncPax);
+    syncPax();
+
+    quick.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!qAirport.value || !qAddress.value.trim()) { quick.reportValidity(); return; }
+
+      // Alles overnemen in de calculator
+      const trip  = qTrip();
+      const radio = form.querySelector(`input[name='triptype'][value='${trip}']`);
+      if (radio) { radio.checked = true; syncTripLabels(); }
+      select.value = qAirport.value;
+      if (returnSelect) returnSelect.value = qAirport.value;
+      address.value = qAddress.value;
+      // Wat de suggestielijst al wist (coördinaten, postcode) gaat mee.
+      ["_coords", "_postcode", "_cleanAddress", "_locating"].forEach(k => { address[k] = qAddress[k] || null; });
+      paxIn.value = clampPax(qPax.value);
+
+      form.requestSubmit();
+
+      // Naar de uitkomst. Op een smal scherm staat die onder het formulier.
+      const narrow = window.matchMedia("(max-width: 720px)").matches;
+      const target = narrow ? result : (form.closest(".calc") || form);
+      target.scrollIntoView({ behavior: scrollBehavior, block: "start" });
+    });
+  }
+
+  /* ===================== VERTREKBORD ===================== */
+  const board = document.querySelector("[data-board]");
+  if (board) {
+    // Een klik kiest de luchthaven in de calculator, of (op aanvraag)
+    // in het aanvraagformulier.
+    board.addEventListener("click", (e) => {
+      const row = e.target.closest(".board__row");
+      if (!row) return;
+      const later = fn => setTimeout(fn, prefersReduced ? 0 : 750);
+
+      if (row.dataset.airport) {
+        select.value = row.dataset.airport;
+        if (returnSelect && !returnSelect.value) returnSelect.value = row.dataset.airport;
+        const q = document.getElementById("q-airport");
+        if (q) q.value = row.dataset.airport;
+        document.getElementById("prijs").scrollIntoView({ behavior: scrollBehavior, block: "start" });
+        later(() => address.focus({ preventScroll: true }));
+      } else if (row.dataset.request) {
+        const to = document.getElementById("to");
+        if (to) to.value = row.dataset.request;
+        document.getElementById("reserveer").scrollIntoView({ behavior: scrollBehavior, block: "start" });
+        later(() => { const f = document.getElementById("from"); if (f) f.focus({ preventScroll: true }); });
+      }
+    });
+
+    // Klok rechtsboven, zoals op een echt vertrekbord (Belgische tijd)
+    const clock = board.querySelector("[data-board-clock]");
+    if (clock) {
+      const fmt = new Intl.DateTimeFormat("nl-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" });
+      const tick = () => { clock.textContent = fmt.format(new Date()); };
+      tick();
+      setInterval(tick, 15000);
+    }
+
+    // De codes klappen één keer om als het bord in beeld komt: rij na
+    // rij, letter na letter. Niet bij "minder beweging".
+    if (!prefersReduced && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver((entries) => {
+        if (!entries.some(en => en.isIntersecting)) return;
+        io.disconnect();
+        flipBoard();
+      }, { threshold: 0.3 });
+      io.observe(board);
+    }
+
+    function flipBoard() {
+      const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      const plan = [];
+      board.querySelectorAll(".flap").forEach((flap, r) => {
+        [...flap.children].forEach((el, c) => plan.push({ el, final: el.dataset.ch, end: 360 + r * 70 + c * 120 }));
+      });
+      const start = performance.now();
+      const turn = el => {
+        if (el.animate) el.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(70deg)" }, { transform: "rotateX(0)" }], { duration: 70 });
+      };
+      const timer = setInterval(() => {
+        const t = performance.now() - start;
+        let busy = false;
+        plan.forEach(p => {
+          if (p.done) return;
+          if (t >= p.end) { p.el.textContent = p.final; p.done = true; }
+          else { p.el.textContent = ABC[Math.floor(Math.random() * ABC.length)]; busy = true; }
+          turn(p.el);
+        });
+        if (!busy) clearInterval(timer);
+      }, 70);
+    }
+  }
+
   /* ===================== RESULTAAT-WEERGAVE ===================== */
   const euro = n => "€" + n.toLocaleString("nl-BE");
 

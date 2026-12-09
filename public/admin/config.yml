@@ -54,6 +54,19 @@ collections:
               - { name: value, label: "Interne code (kleine letters, geen spaties)", widget: string, hint: "Bv. zaventem of charleroi. Bij een bestaande luchthaven liefst niet wijzigen." }
               - { name: label, label: "Naam van de luchthaven (zoals getoond)", widget: string }
               - { name: price, label: "Prijs enkele rit (€)", widget: number, value_type: int, min: 0 }
+              - { name: code, label: "Luchthavencode (3 letters)", widget: string, required: false, pattern: ["^[A-Za-z]{3}$", "Precies 3 letters, bv. BRU"], hint: "De internationale code, bv. BRU voor Zaventem. Staat op het vertrekbord van de site." }
+              - { name: land, label: "Land", widget: select, required: false, options: ["België", "Nederland", "Duitsland", "Frankrijk", "Luxemburg"], hint: "Bepaalt onder welk land de luchthaven op het vertrekbord staat." }
+          - name: luchthavens_op_aanvraag
+            label: "Luchthavens op aanvraag (zonder vaste prijs)"
+            label_singular: "Luchthaven op aanvraag"
+            widget: list
+            required: false
+            summary: "{{fields.code}} {{fields.label}}"
+            hint: "Luchthavens waar Moda naartoe rijdt, maar zonder vaste prijs. Ze staan op het vertrekbord met 'op aanvraag' en leiden naar het aanvraagformulier."
+            fields:
+              - { name: label, label: "Naam van de luchthaven (zoals getoond)", widget: string }
+              - { name: code, label: "Luchthavencode (3 letters)", widget: string, pattern: ["^[A-Za-z]{3}$", "Precies 3 letters, bv. CDG"] }
+              - { name: land, label: "Land", widget: select, options: ["België", "Nederland", "Duitsland", "Frankrijk", "Luxemburg"] }
 
   # ─────────────────────── 2. Contactgegevens ───────────────────────
   - name: instellingen
