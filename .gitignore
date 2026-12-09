@@ -11,3 +11,6 @@ yarn-error.log*
 .DS_Store
 .env
 .env.production
+
+# Lokale geheime waarden voor `wrangler dev` (zoals de Google-sleutel)
+.dev.vars*

@@ -9,7 +9,8 @@
     "start": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "deploy": "astro build && wrangler deploy"
+    "deploy": "astro build && wrangler deploy",
+    "cloudflare": "astro build && wrangler dev"
   },
   "engines": {
     "node": ">=22.12.0"

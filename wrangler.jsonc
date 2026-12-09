@@ -1,19 +1,26 @@
 {
   // moda-sneltransport.be — Cloudflare-instellingen
   // ---------------------------------------------------------------
-  // De site is volledig statisch: `npm run build` maakt kant-en-klare
-  // HTML-bestanden in dist/, en Cloudflare zet enkel die bestanden online.
-  // Er draait dus geen server ("main" ontbreekt bewust).
+  // De site zelf is statisch: `npm run build` maakt kant-en-klare
+  // HTML-bestanden in dist/, en Cloudflare zet die bestanden online.
   //
-  // Dit bestand moet bestaan: zonder deze instellingen gaat wrangler het
-  // project zelf proberen in te stellen en bouwt het de site om naar een
-  // draaiende server, wat hier niet werkt.
+  // Eén klein stukje draait wel als script: de routeberekening voor
+  // de prijscalculator op /api/route (worker/index.js). Alleen adressen
+  // die met /api/ beginnen gaan naar dat script; al de rest komt
+  // rechtstreeks uit dist/, net zoals voorheen.
+  //
+  // Het script heeft de geheime waarde GOOGLE_MAPS_API_KEY nodig. Die
+  // staat bij de Worker in het Cloudflare-dashboard (Settings, Variables
+  // and Secrets), nooit in deze repo. Zie README.md.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "moda-transport",
   "compatibility_date": "2026-08-01",
+  "main": "worker/index.js",
   "assets": {
     // De map met het bouwresultaat. public/_redirects wordt hier
     // automatisch opgepikt.
-    "directory": "./dist"
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
   }
 }

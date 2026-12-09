@@ -98,8 +98,26 @@ Cloudflare doet daarbij twee dingen:
 
 Wat waar staat, ligt vast in **`wrangler.jsonc`**. Dit bestand moet blijven staan:
 ontbreekt het, dan gaat Cloudflare het project zelf proberen in te stellen en bouwt het de
-site om naar een draaiende server. Dat werkt hier niet, en dan faalt de bouwstap. Er staat
-bewust géén `main` in: zonder dat draait er geen server, alleen de gewone bestanden.
+site om naar een draaiende server. Dat werkt hier niet, en dan faalt de bouwstap.
+
+### Routeberekening (Google)
+
+Eén klein script draait wel bij Cloudflare: **`worker/index.js`**, op het adres
+`/api/route`. Het vraagt bij Google de snelste route met de auto op, **zonder live
+verkeer**, zodat file de prijs nooit verandert. Elke rit begint bij Moda,
+Beringersteenweg 14. Al de rest van de site blijft gewone bestanden uit `dist/`.
+
+Het script heeft een Google-sleutel nodig (Routes API). Die staat **nooit** in deze repo,
+alleen bij Cloudflare: Worker **`moda-transport`** → **Settings** → **Variables and
+Secrets** → **Add** → type **Secret**, naam **`GOOGLE_MAPS_API_KEY`**. Zonder sleutel
+antwoordt `/api/route` met `geen_sleutel`.
+
+Bij een overdracht maakt de nieuwe eigenaar een eigen Google-project en sleutel aan, en
+vervang je alleen die ene waarde in Cloudflare. Aan de code verandert niets.
+
+Lokaal testen met de echte Cloudflare-opstelling: `npm run cloudflare`. Zet de sleutel
+dan in een bestand `.dev.vars` (`GOOGLE_MAPS_API_KEY=...`); dat bestand wordt nooit
+meegepusht.
 
 De juiste Node-versie staat in `.nvmrc`, en `public/_redirects` wordt automatisch
 opgepikt. Een eigen domein koppel je in Cloudflare bij de site onder **Domains & Routes**.
