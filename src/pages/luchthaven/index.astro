@@ -55,6 +55,9 @@ const splitName = (label: string) => {
 
 const basePersons = prices.basisprijs_personen ?? 2;
 const extraPerson = prices.supplement_per_extra_persoon ?? 5;
+const stopFee = prices.supplement_per_tussenstop ?? 10;
+const freeKm = (prices as any).vrije_omweg_km ?? 15;
+const perKm = (prices as any).prijs_per_extra_km ?? 1;
 ---
 <!DOCTYPE html>
 <html lang="nl">
@@ -448,7 +451,7 @@ const extraPerson = prices.supplement_per_extra_persoon ?? 5;
         </div>
 
         <p class="board__note">
-          Prijzen voor een enkele rit met {basePersons} personen. Elke extra persoon: +€{extraPerson}.
+          Prijzen voor een enkele rit met {basePersons} personen, tot {freeKm} km omweg vanuit Heusden-Zolder. Daarboven €{perKm} per km, en elke extra persoon +€{extraPerson}.
           Uw luchthaven er niet bij? <a href="#reserveer">Vraag gerust een prijs aan.</a>
         </p>
       </div>
@@ -624,7 +627,7 @@ const extraPerson = prices.supplement_per_extra_persoon ?? 5;
         <h2 class="section__title">Meteen je <span class="text-accent">vaste prijs</span></h2>
         <p class="section__lead">
           Kies je luchthaven, vul je ophaaladres in en het aantal personen.
-          Je ziet direct een richtprijs voor een enkele rit. Vaste prijs, geen verrassingen.
+          Je ziet direct je richtprijs, berekend over de snelste route. File verandert er niets aan.
         </p>
       </div>
 
@@ -670,19 +673,19 @@ const extraPerson = prices.supplement_per_extra_persoon ?? 5;
                      aria-controls="calc-ac-list" required />
               <ul class="autocomplete__list" id="calc-ac-list" role="listbox" hidden></ul>
             </div>
-            <span class="field__hint">Kies je adres uit de lijst. Staat je exacte huisnummer of busnummer er niet bij? Kies dan gewoon je straat, dat volstaat. Enkel binnen 20 km van Heusden-Zolder.</span>
+            <span class="field__hint">Kies je adres uit de lijst. Staat je exacte huisnummer of busnummer er niet bij? Kies dan gewoon je straat, dat volstaat.</span>
 
             <div class="calc__stops" id="calcStops"></div>
             <button type="button" class="calc__addstop" id="addStop">
               <span class="calc__addstop-icon" aria-hidden="true">✓</span>
-              Extra tussenstop toevoegen <span class="calc__addstop-fee">+€10</span>
+              Extra tussenstop toevoegen <span class="calc__addstop-fee" id="addStopFee">+€{stopFee}</span>
             </button>
           </div>
 
           <div class="field">
             <label for="calc-pax">Aantal personen</label>
             <input type="number" id="calc-pax" name="pax" min="1" max="8" value="2" required />
-            <span class="field__hint">Prijs geldt voor 2 personen. Elke extra persoon: +€5.</span>
+            <span class="field__hint">Prijs geldt voor {basePersons} personen. Elke extra persoon: +€{extraPerson} per rit.</span>
           </div>
 
           <button type="submit" class="btn btn--primary btn--lg btn--block">Bereken mijn prijs</button>
@@ -718,6 +721,8 @@ const extraPerson = prices.supplement_per_extra_persoon ?? 5;
       <form class="booking__form reveal" id="bookingForm" novalidate>
         <!-- Spam-val (onzichtbaar; enkel bots vinken dit aan) -->
         <input type="checkbox" name="botcheck" tabindex="-1" autocomplete="off" aria-hidden="true" style="display:none" />
+        <!-- Prijsopbouw uit de calculator, gaat mee in de e-mail (calculator.js) -->
+        <input type="hidden" name="prijsberekening" id="calcSummary" />
 
         <div class="field">
           <label for="name">Naam</label>

@@ -6,28 +6,43 @@
    Alle bedragen staan in het CONFIG-blok hieronder.
    ========================================================= */
 
+/* Hoe de prijs berekend wordt (afgesproken met Moda, december 2026):
+   - Elke rit begint bij Moda (Beringersteenweg 14, Heusden-Zolder).
+   - Elke luchthaven heeft een vaste prijs voor 2 personen.
+   - Omweg = de snelste route Moda → klant → luchthaven, min de snelste
+     route Moda → luchthaven (bij ophalen omgekeerd). Google rekent
+     zonder live verkeer, dus file verandert de prijs nooit.
+   - Tot 15 km omweg: de vaste prijs. Daarboven € 1 per km.
+   - € 5 per extra persoon, per rit.
+   - Tussenstop € 10, of € 5 als die dezelfde postcode heeft als het
+     ophaaladres. De km via de tussenstop tellen mee in de omweg.
+   - Heen en terug = twee ritten, zonder korting.
+   - Geen afstandsgrens.
+   - Het totaal wordt afgerond op € 5 (122 → 120, 123 → 125). */
 const MODA_CALC = {
   // Vestiging (Beringersteenweg 14, 3550 Heusden-Zolder)
   company:  { lat: 51.0271799, lon: 5.2654197 },
 
-  // Maximale afstand (in km) waarbinnen een vaste prijs geldt
-  radiusKm: 20,
-
   // Basisprijs geldt voor dit aantal personen; elke extra persoon kost extra
-  basePersons:     2,
-  extraPersonFee:  5,    // euro per extra persoon
-  stopFee:         10,   // euro per extra tussenstop
-  roundTripDiscount: 0,  // korting (%) op een heen-én-terugrit (0 = geen korting)
+  basePersons:         2,
+  extraPersonFee:      5,    // euro per extra persoon, per rit
+  stopFee:             10,   // euro per tussenstop
+  stopFeeSamePostcode: 5,    // euro per tussenstop met dezelfde postcode als het ophaaladres
+  freeDetourKm:        15,   // zoveel km omweg zit in de vaste prijs
+  perExtraKm:          1,    // euro per km boven de gratis omweg
+  roundTo:             5,    // totaal afronden op dit bedrag
 
-  // Luchthavens + vaste basisprijs (enkele rit, 2 personen)
+  // Luchthavens: vaste basisprijs (enkele rit, 2 personen) en de plaats
+  // van de vertrekhal (voor de km-berekening)
   airports: [
-    { value: "zaventem",   label: "Brussels Airport (Zaventem)", price: 100 },
-    { value: "luik",       label: "Luik (Liège)",                price: 100 },
-    { value: "antwerpen",  label: "Antwerpen",                   price: 100 },
-    { value: "eindhoven",  label: "Eindhoven",                   price: 100 },
-    { value: "charleroi",  label: "Brussels South (Charleroi)",  price: 160 },
-    { value: "dusseldorf", label: "Düsseldorf",                  price: 160 },
-    { value: "amsterdam",  label: "Amsterdam (Schiphol)",        price: 240 },
+    { value: "zaventem",   label: "Brussels Airport (Zaventem)", price: 110, lat: 50.8985,  lon: 4.4842 },
+    { value: "luik",       label: "Luik (Liège)",                price: 100, lat: 50.6358,  lon: 5.45196 },
+    { value: "antwerpen",  label: "Antwerpen",                   price: 100, lat: 51.18874, lon: 4.46169 },
+    { value: "eindhoven",  label: "Eindhoven",                   price: 100, lat: 51.45,    lon: 5.3745 },
+    { value: "charleroi",  label: "Brussels South (Charleroi)",  price: 160, lat: 50.47118, lon: 4.47378 },
+    { value: "dusseldorf", label: "Düsseldorf",                  price: 160, lat: 51.2795,  lon: 6.766 },
+    { value: "amsterdam",  label: "Amsterdam (Schiphol)",        price: 240, lat: 52.30911, lon: 4.76203 },
+    { value: "weeze",      label: "Luchthaven Weeze",            price: 140, lat: 51.60276, lon: 6.14165 },
   ],
 
   // Contactgegevens die in de resultaten getoond worden
@@ -50,14 +65,29 @@ const MODA_CALC = {
     .then(initCalc);
 
   function applyPrices(p) {
-    if (typeof p.basisprijs_personen === "number") MODA_CALC.basePersons = p.basisprijs_personen;
-    if (typeof p.supplement_per_extra_persoon === "number") MODA_CALC.extraPersonFee = p.supplement_per_extra_persoon;
-    if (typeof p.supplement_per_tussenstop === "number") MODA_CALC.stopFee = p.supplement_per_tussenstop;
-    if (typeof p.heenterug_korting_procent === "number") MODA_CALC.roundTripDiscount = p.heenterug_korting_procent;
-    if (typeof p.km_straal === "number") MODA_CALC.radiusKm = p.km_straal;
+    var num = function (v) { return typeof v === "number" && isFinite(v); };
+    if (num(p.basisprijs_personen)) MODA_CALC.basePersons = p.basisprijs_personen;
+    if (num(p.supplement_per_extra_persoon)) MODA_CALC.extraPersonFee = p.supplement_per_extra_persoon;
+    if (num(p.supplement_per_tussenstop)) MODA_CALC.stopFee = p.supplement_per_tussenstop;
+    if (num(p.supplement_tussenstop_zelfde_postcode)) MODA_CALC.stopFeeSamePostcode = p.supplement_tussenstop_zelfde_postcode;
+    if (num(p.vrije_omweg_km)) MODA_CALC.freeDetourKm = p.vrije_omweg_km;
+    if (num(p.prijs_per_extra_km)) MODA_CALC.perExtraKm = p.prijs_per_extra_km;
+    if (num(p.afronden_op) && p.afronden_op > 0) MODA_CALC.roundTo = p.afronden_op;
     if (Array.isArray(p.luchthavens) && p.luchthavens.length) {
+      var fallback = {};
+      MODA_CALC.airports.forEach(function (a) { fallback[a.value] = a; });
       MODA_CALC.airports = p.luchthavens
-        .filter(function (a) { return a && a.value && a.label && typeof a.price === "number"; });
+        .filter(function (a) { return a && a.value && a.label && num(a.price); })
+        .map(function (a) {
+          // "50.8985, 4.4842" uit /admin, anders de plaats hierboven
+          var m = String(a.coordinaten || "").match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+          var f = fallback[a.value] || {};
+          return {
+            value: a.value, label: a.label, price: a.price,
+            lat: m ? parseFloat(m[1]) : f.lat,
+            lon: m ? parseFloat(m[2]) : f.lon
+          };
+        });
     }
   }
 })();
@@ -115,14 +145,27 @@ function initCalc() {
   form.querySelectorAll("input[name='triptype']").forEach(r => r.addEventListener("change", syncTripLabels));
   syncTripLabels();
 
-  /* -- Afstand tussen twee coördinaten (Haversine, in km) -- */
-  function distanceKm(a, b) {
-    const R = 6371, toRad = d => (d * Math.PI) / 180;
-    const dLat = toRad(b.lat - a.lat);
-    const dLon = toRad(b.lon - a.lon);
-    const h = Math.sin(dLat / 2) ** 2 +
-              Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
-    return 2 * R * Math.asin(Math.sqrt(h));
+  /* -- Route bij Google via ons eigen script (worker/index.js) --
+     Geeft de km van de vaste rit (Moda ↔ luchthaven), van de rit langs de
+     klant, en de omweg. dir "out" = Moda → via → luchthaven,
+     "back" = luchthaven → via → Moda. */
+  async function fetchRoute(airport, via, dir) {
+    const pts = via.map(p => `${p.lat},${p.lon}`).join("|");
+    const url = `/api/route?airport=${airport.lat},${airport.lon}&via=${encodeURIComponent(pts)}&dir=${dir}`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        const err = new Error(data.error || "route");
+        err.code = data.error || "route";
+        throw err;
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /* ===================== GEOCODING ===================== */
@@ -152,17 +195,19 @@ function initCalc() {
     for (const q of variants) {
       try {
         const loc = await window.ModaAdres.locate(q);
-        if (loc) return { lat: loc.lat, lon: loc.lon };
+        if (loc) return { lat: loc.lat, lon: loc.lon, postcode: loc.postcode || "" };
       } catch (e) { /* register antwoordt niet: volgende proberen */ }
     }
     return null;
   }
 
-  // Coördinaten van een veld: eerst de gekozen suggestie, anders opzoeken
+  // Plaats + postcode van een veld: eerst de gekozen suggestie, anders opzoeken
   async function resolveLocation(input) {
     if (input._locating) { try { await input._locating; } catch (e) { /* zie hieronder */ } }
-    if (input._coords) return input._coords;
-    return await geocodeRobust(input.value.trim());
+    if (input._coords) return { ...input._coords, postcode: input._postcode || "" };
+    const found = await geocodeRobust(input.value.trim());
+    if (found && !input._postcode) input._postcode = found.postcode;
+    return found;
   }
 
   /* ===================== HERBRUIKBARE AUTOCOMPLETE ===================== */
@@ -444,26 +489,16 @@ function initCalc() {
   }
 
   /* ===================== RESULTAAT-WEERGAVE ===================== */
-  const euro = n => "€" + n.toLocaleString("nl-BE");
+  // € 110, of € 4,50 als er centen zijn (bv. € 0,50 per km in /admin)
+  const euro = n => "€" + (Number.isInteger(n)
+    ? n.toLocaleString("nl-BE")
+    : n.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
   function showLoading() {
     result.innerHTML = `
       <div class="calc__state">
         <span class="calc__spinner" aria-hidden="true"></span>
         <p>Even je adres controleren…</p>
-      </div>`;
-  }
-  function showOutOfZone(km, where) {
-    result.innerHTML = `
-      <div class="calc__state calc__state--warn">
-        <span class="calc__emoji">📍</span>
-        <h3>Net buiten ons vaste-prijs gebied</h3>
-        <p>${where} ligt op ± ${km.toFixed(0)} km van Heusden-Zolder (max. ${MODA_CALC.radiusKm} km voor een vaste prijs).
-           Geen probleem, we maken graag een prijs op maat.</p>
-        <div class="calc__actions">
-          <a href="tel:${MODA_CALC.phone}" class="btn btn--primary">📞 Bel ${MODA_CALC.phoneNice}</a>
-          <a href="#reserveer" class="btn btn--ghost">Aanvraag op maat</a>
-        </div>
       </div>`;
   }
   function showError() {
@@ -499,12 +534,30 @@ function initCalc() {
     return { addr: addr, postcode: pc };
   }
 
-  function showPrice(d) {
-    const { airport, airportReturn, price, rides, extraPersons, extraPerRide, supplement,
-            discountPct, discount, stopsFee, stopCount, pax, addressText, stopTexts, km, triptype } = d;
+  // Google of ons script antwoordt niet, of er bestaat geen autoroute.
+  function showProblem(code) {
+    const noRoute = code === "geen_route";
+    result.innerHTML = `
+      <div class="calc__state calc__state--warn">
+        <span class="calc__emoji">${noRoute ? "📍" : "📞"}</span>
+        <h3>${noRoute ? "Geen route gevonden" : "Prijs berekenen lukt nu even niet"}</h3>
+        <p>${noRoute
+          ? "We vinden geen autoroute naar dit adres. Bel ons gerust, dan maken we een prijs op maat."
+          : "Probeer het zo meteen nog eens, of bel ons: we geven je meteen een prijs."}</p>
+        <div class="calc__actions">
+          <a href="tel:${MODA_CALC.phone}" class="btn btn--primary">📞 Bel ${MODA_CALC.phoneNice}</a>
+          <a href="#reserveer" class="btn btn--ghost">Prijs aanvragen</a>
+        </div>
+      </div>`;
+  }
 
+  const km = n => n.toLocaleString("nl-BE", { maximumFractionDigits: 1 });
+  const row = (label, amount, cls = "") =>
+    `<div class="calc__row${cls}"><span>${label}</span><span>${amount}</span></div>`;
+
+  function showPrice(q) {
+    const { triptype, airport, airportReturn, rides, stopLines, pax, rounded, roundDiff, addressText, stopTexts } = q;
     const isRetour = triptype === "retour";
-    const perPax = `t.e.m. ${MODA_CALC.basePersons} pers.`;
 
     // Route-tekst en badge volgens de richting
     let routeText, badge;
@@ -512,7 +565,6 @@ function initCalc() {
       routeText = `${airport.label} → ${addressText}`;
       badge = "Richtprijs · enkele rit";
     } else if (isRetour) {
-      // Toon beide luchthavens als ze verschillen
       routeText = airport.value === airportReturn.value
         ? `${addressText} ⇄ ${airport.label}`
         : `${airport.label} → ${addressText} → ${airportReturn.label}`;
@@ -521,33 +573,55 @@ function initCalc() {
       routeText = `${addressText} → ${airport.label}`;
       badge = "Richtprijs · enkele rit";
     }
-
     const via = stopTexts.length ? `<p class="calc__route calc__route--via">via ${stopTexts.join(" · ")}</p>` : "";
 
-    // Prijsopbouw — supplement en tussenstops staan altijd apart vermeld.
+    // Prijsopbouw: per rit de vaste prijs, de omweg en extra personen,
+    // dan de tussenstops en de afronding.
+    const free = MODA_CALC.freeDetourKm;
     let rows = "";
-    if (isRetour) {
-      rows += `<div class="calc__row"><span>Heen: ${airport.label} (${perPax})</span><span>${euro(airport.price)}</span></div>`;
-      rows += `<div class="calc__row"><span>Terug: ${airportReturn.label} (${perPax})</span><span>${euro(airportReturn.price)}</span></div>`;
-      if (extraPersons > 0) rows += `<div class="calc__row"><span>Supplement (${extraPersons} extra pers. × 2 ritten)</span><span>+ ${euro(supplement)}</span></div>`;
-    } else {
-      rows += `<div class="calc__row"><span>Basisprijs (${perPax})</span><span>${euro(airport.price)}</span></div>`;
-      if (extraPersons > 0) rows += `<div class="calc__row"><span>Supplement (${extraPersons} extra pers.)</span><span>+ ${euro(supplement)}</span></div>`;
+    rides.forEach(r => {
+      const head = rides.length > 1 ? `${r.label}: ${r.airport.label}` : r.airport.label;
+      rows += row(`${head}<small>vaste prijs t.e.m. ${MODA_CALC.basePersons} pers.</small>`, euro(r.base));
+      if (r.detourRounded > 0) {
+        rows += r.extraKm > 0
+          ? row(`Omweg ${r.detourRounded} km<small>${free} km inbegrepen, ${r.extraKm} km × ${euro(MODA_CALC.perExtraKm)}</small>`, "+ " + euro(r.kmCost))
+          : row(`Omweg ${r.detourRounded} km<small>tot ${free} km inbegrepen</small>`, "inbegrepen");
+      }
+      if (r.extraPersons > 0) {
+        rows += row(`${r.extraPersons} extra pers.<small>${euro(MODA_CALC.extraPersonFee)} per persoon</small>`, "+ " + euro(r.paxCost));
+      }
+    });
+    stopLines.forEach((s, i) => {
+      const name = `Tussenstop${stopLines.length > 1 ? " " + (i + 1) : ""}${isRetour ? " (heenrit)" : ""}`;
+      rows += row(`${name}<small>${s.samePostcode ? "zelfde postcode als je adres" : s.text}</small>`, "+ " + euro(s.fee));
+    });
+    if (roundDiff !== 0) {
+      rows += row(`Afgerond op ${euro(MODA_CALC.roundTo)}`, (roundDiff > 0 ? "+ " : "− ") + euro(Math.abs(roundDiff)));
     }
-    if (stopCount > 0) rows += `<div class="calc__row"><span>Tussenstop${stopCount > 1 ? "pen" : ""} (${stopCount})</span><span>+ ${euro(stopsFee)}</span></div>`;
-    if (discount > 0) rows += `<div class="calc__row"><span>Korting heen &amp; terug (−${discountPct}%)</span><span>− ${euro(discount)}</span></div>`;
-    rows += `<div class="calc__row calc__row--total"><span>Totaal (${pax} pers.)</span><span>${euro(price)}</span></div>`;
+    rows += row(`Totaal (${pax} pers.)`, euro(rounded), " calc__row--total");
 
     result.innerHTML = `
       <div class="calc__state calc__state--ok">
         <span class="calc__badge">${badge}</span>
-        <div class="calc__price">${euro(price)}</div>
+        <div class="calc__price">${euro(rounded)}</div>
         <p class="calc__route">${routeText}</p>
         ${via}
         <div class="calc__breakdown">${rows}</div>
-        <p class="calc__fineprint">Binnen ${MODA_CALC.radiusKm} km (± ${km.toFixed(0)} km). Richtprijs, je krijgt steeds een definitieve bevestiging.</p>
+        <p class="calc__fineprint">Berekend over de snelste route vanuit Heusden-Zolder, zonder file. Richtprijs, je krijgt steeds een definitieve bevestiging.</p>
         <button type="button" class="btn btn--primary btn--lg btn--block" id="calcToBooking">Reserveer deze rit →</button>
       </div>`;
+
+    // Samenvatting voor de e-mail aan Moda: de km en de opbouw van de prijs.
+    const parts = [];
+    rides.forEach(r => {
+      const p = [`${r.label.toLowerCase()} ${r.airport.label}: vaste prijs ${euro(r.base)}`];
+      if (r.extraKm > 0) p.push(`omweg ${r.extraKm} km × ${euro(MODA_CALC.perExtraKm)} = ${euro(r.kmCost)}`);
+      if (r.extraPersons > 0) p.push(`${r.extraPersons} extra pers. = ${euro(r.paxCost)}`);
+      parts.push(p.join(", ") + ` (rit via klant ${km(r.routeKm)} km, rechtstreeks ${km(r.directKm)} km, omweg ${km(r.detourKm)} km)`);
+    });
+    stopLines.forEach(s => parts.push(`tussenstop ${s.text}: ${euro(s.fee)}${s.samePostcode ? " (zelfde postcode)" : ""}`));
+    if (roundDiff !== 0) parts.push(`afgerond ${roundDiff > 0 ? "+" : "−"}${euro(Math.abs(roundDiff))}`);
+    const summary = `${euro(rounded)} voor ${pax} pers. | ` + parts.join(" | ");
 
     document.getElementById("calcToBooking").addEventListener("click", () => {
       const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
@@ -566,6 +640,7 @@ function initCalc() {
           : airport.label);
       }
       set("pax", pax);
+      set("calcSummary", summary);
       const extraNotes = [];
       if (isRetour) {
         extraNotes.push(airport.value === airportReturn.value
@@ -573,75 +648,97 @@ function initCalc() {
           : `Rit: heen via ${airport.label}, terug via ${airportReturn.label}`);
       }
       if (stopTexts.length) extraNotes.push(`Tussenstop(pen): ${stopTexts.join("; ")}`);
-      if (extraNotes.length) {
-        const notes = document.getElementById("notes");
-        if (notes) notes.value = extraNotes.join(" · ") + (notes.value ? `\n${notes.value}` : "");
-      }
+      extraNotes.push(`Richtprijs calculator: ${euro(rounded)}`);
+      const notes = document.getElementById("notes");
+      if (notes) notes.value = extraNotes.join(" · ") + (notes.value ? `\n${notes.value}` : "");
       document.getElementById("reserveer").scrollIntoView({ behavior: "smooth" });
     });
   }
 
   /* ===================== BEREKENING ===================== */
+  let runId = 0;   // alleen de laatste berekening mag het resultaat tonen
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!form.checkValidity()) { form.reportValidity(); return; }
 
-    const triptype  = getTripType();
-    const rides     = triptype === "retour" ? 2 : 1;
-
-    const airport = MODA_CALC.airports.find(a => a.value === select.value);
+    const triptype = getTripType();
+    const airport  = MODA_CALC.airports.find(a => a.value === select.value);
     if (!airport) { form.reportValidity(); return; }
 
     // Terug-luchthaven kan verschillen van de heen-luchthaven (heen-én-terug).
-    // Bij naar/van is er maar één luchthaven; valt anders terug op de heen-luchthaven.
     let airportReturn = airport;
     if (triptype === "retour") {
       airportReturn = MODA_CALC.airports.find(a => a.value === returnSelect.value) || airport;
     }
 
-    const pax       = Math.min(Math.max(parseInt(paxIn.value, 10) || 1, 1), 8);
-    const stopInputs = getStopInputs();
-    const stopCount = stopInputs.length;
-
-    // Extra personen: supplement per rit (dus bij heen-én-terug telt het 2×)
-    const extraPersons  = Math.max(0, pax - MODA_CALC.basePersons);
-    const extraPerRide  = extraPersons * MODA_CALC.extraPersonFee;
-    const supplement    = extraPerRide * rides;               // totaal supplement personen
-
-    // Basisprijs: één luchthaven, of heen + terug (mogelijk verschillende luchthavens)
-    const baseSum = triptype === "retour" ? (airport.price + airportReturn.price) : airport.price;
-
-    const ridesTotal  = baseSum + supplement;                 // ritten samen (zonder tussenstops)
-    const discountPct = triptype === "retour" ? Math.max(0, MODA_CALC.roundTripDiscount || 0) : 0;
-    const discount    = Math.round(ridesTotal * discountPct / 100);
-    const stopsFee    = stopCount * MODA_CALC.stopFee;        // tussenstops: eenmalig
-    const price       = ridesTotal - discount + stopsFee;
-
+    const pax         = Math.min(Math.max(parseInt(paxIn.value, 10) || 1, 1), 8);
+    const stopInputs  = getStopInputs();
     const addressText = address.value.trim();
     const stopTexts   = stopInputs.map(i => i.value.trim());
-    const addrPointLabel = triptype === "van" ? "Je afzetadres" : "Je ophaaladres";
 
     showLoading();
+    const myRun = ++runId;
 
     try {
-      // Adres + alle tussenstops moeten binnen de zone liggen
-      const points = [{ label: addrPointLabel, input: address }]
-        .concat(stopInputs.map(i => ({ label: "Je tussenstop", input: i })));
-
-      let maxKm = 0;
-      for (const pt of points) {
-        const coords = await resolveLocation(pt.input);
-        if (!coords) { showError(); return; }
-        const km = distanceKm(MODA_CALC.company, coords);
-        if (km > MODA_CALC.radiusKm) { showOutOfZone(km, pt.label); return; }
-        if (km > maxKm) maxKm = km;
+      // 1. Adres en tussenstops opzoeken (plaats + postcode)
+      const home = await resolveLocation(address);
+      if (myRun !== runId) return;
+      if (!home) { showError(); return; }
+      const stops = [];
+      for (const inp of stopInputs) {
+        const loc = await resolveLocation(inp);
+        if (myRun !== runId) return;
+        if (!loc) { showError(); return; }
+        stops.push(loc);
       }
 
-      showPrice({ airport, airportReturn, price, rides, extraPersons, extraPerRide, supplement,
-                  discountPct, discount, stopsFee, stopCount, pax, addressText, stopTexts,
-                  km: maxKm, triptype });
+      // 2. De ritten. Tussenstops horen bij de rit naar de luchthaven
+      //    (bij "van" tussen luchthaven en adres).
+      const plan = triptype === "van"
+        ? [{ label: "Rit", airport, dir: "back", via: [...stops, home] }]
+        : triptype === "retour"
+          ? [{ label: "Heenrit",  airport,                dir: "out",  via: [home, ...stops] },
+             { label: "Terugrit", airport: airportReturn, dir: "back", via: [home] }]
+          : [{ label: "Rit", airport, dir: "out", via: [home, ...stops] }];
+      if (plan.some(r => !Number.isFinite(r.airport.lat) || !Number.isFinite(r.airport.lon))) {
+        showProblem(); return;
+      }
+      const routes = await Promise.all(plan.map(r => fetchRoute(r.airport, r.via, r.dir)));
+      if (myRun !== runId) return;
+
+      // 3. Prijs per rit: vaste prijs + km boven de gratis omweg + extra personen
+      const extraPersons = Math.max(0, pax - MODA_CALC.basePersons);
+      const rides = plan.map((r, i) => {
+        const d = routes[i];
+        const detourRounded = Math.round(d.detour_km);
+        const extraKm = Math.max(0, detourRounded - MODA_CALC.freeDetourKm);
+        const kmCost  = extraKm * MODA_CALC.perExtraKm;
+        const paxCost = extraPersons * MODA_CALC.extraPersonFee;
+        return {
+          ...r, routeKm: d.route_km, directKm: d.direct_km, detourKm: d.detour_km,
+          detourRounded, extraKm, kmCost, base: r.airport.price, extraPersons, paxCost,
+          total: r.airport.price + kmCost + paxCost,
+        };
+      });
+
+      // 4. Tussenstops: goedkoper met dezelfde postcode als het adres
+      const homePc = home.postcode || "";
+      const stopLines = stops.map((s, i) => {
+        const same = !!homePc && s.postcode === homePc;
+        return { text: stopTexts[i], samePostcode: same, fee: same ? MODA_CALC.stopFeeSamePostcode : MODA_CALC.stopFee };
+      });
+      const stopsFee = stopLines.reduce((t, s) => t + s.fee, 0);
+
+      // 5. Totaal, afgerond op € 5 (of wat er in /admin staat)
+      const subtotal  = rides.reduce((t, r) => t + r.total, 0) + stopsFee;
+      const rounded   = Math.round(subtotal / MODA_CALC.roundTo) * MODA_CALC.roundTo;
+      const roundDiff = Math.round((rounded - subtotal) * 100) / 100;
+
+      showPrice({ triptype, airport, airportReturn, rides, stopLines, pax, rounded, roundDiff, addressText, stopTexts });
     } catch (err) {
-      showError();
+      if (myRun !== runId) return;
+      showProblem(err && err.code);
     }
   });
 }

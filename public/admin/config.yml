@@ -43,8 +43,10 @@ collections:
           - { name: basisprijs_personen, label: "Basisprijs geldt tot en met … personen", widget: number, value_type: int, min: 1 }
           - { name: supplement_per_extra_persoon, label: "Supplement per extra persoon (€)", widget: number, value_type: int, min: 0 }
           - { name: supplement_per_tussenstop, label: "Supplement per tussenstop (€)", widget: number, value_type: int, min: 0 }
-          - { name: heenterug_korting_procent, label: "Korting op heen én terug (%)", widget: number, value_type: int, min: 0, max: 100, hint: "0 = geen korting (heen en terug is 2 keer de enkele rit). Bv. 10 = 10% korting op een retour." }
-          - { name: km_straal, label: "Vaste prijs binnen … km van de zaak", widget: number, value_type: int, min: 1 }
+          - { name: supplement_tussenstop_zelfde_postcode, label: "Supplement per tussenstop met dezelfde postcode als het ophaaladres (€)", widget: number, value_type: int, min: 0 }
+          - { name: vrije_omweg_km, label: "Gratis omweg (km)", widget: number, value_type: int, min: 0, hint: "Elke rit vertrekt bij Moda. Rijden we via de klant meer km dan rechtstreeks naar de luchthaven, dan is dat de omweg. Tot zoveel km blijft het de vaste prijs." }
+          - { name: prijs_per_extra_km, label: "Prijs per km boven de gratis omweg (€)", widget: number, value_type: float, min: 0, step: 0.5 }
+          - { name: afronden_op, label: "Totaal afronden op (€)", widget: number, value_type: int, min: 1, hint: "Bv. 5: € 122 wordt € 120, € 123 wordt € 125." }
           - name: luchthavens
             label: "Luchthavens"
             label_singular: "Luchthaven"
@@ -56,6 +58,7 @@ collections:
               - { name: price, label: "Prijs enkele rit (€)", widget: number, value_type: int, min: 0 }
               - { name: code, label: "Luchthavencode (3 letters)", widget: string, required: false, pattern: ["^[A-Za-z]{3}$", "Precies 3 letters, bv. BRU"], hint: "De internationale code, bv. BRU voor Zaventem. Staat op het vertrekbord van de site." }
               - { name: land, label: "Land", widget: select, required: false, options: ["België", "Nederland", "Duitsland", "Frankrijk", "Luxemburg"], hint: "Bepaalt onder welk land de luchthaven op het vertrekbord staat." }
+              - { name: coordinaten, label: "Coördinaten van de vertrekhal", widget: string, pattern: ["^\\s*-?\\d+(\\.\\d+)?\\s*,\\s*-?\\d+(\\.\\d+)?\\s*$", "Bv. 50.8985, 4.4842"], hint: "Nodig om de km te berekenen. In Google Maps: rechtsklik op de vertrekhal en klik op de cijfers bovenaan om ze te kopiëren." }
           - name: luchthavens_op_aanvraag
             label: "Luchthavens op aanvraag (zonder vaste prijs)"
             label_singular: "Luchthaven op aanvraag"

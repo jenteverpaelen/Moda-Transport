@@ -673,6 +673,9 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.12; font-weight: 
 .calc__breakdown { text-align: left; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 6px 0; margin-bottom: 16px; }
 .calc__row { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; color: var(--muted); font-size: .95rem; }
 .calc__row--total { color: var(--text-strong); font-family: var(--font-head); font-weight: 700; font-size: 1.05rem; border-top: 1px dashed var(--line); margin-top: 2px; }
+.calc__row > span:first-child { min-width: 0; }
+.calc__row > span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.calc__row small { display: block; margin-top: 1px; font-size: .78rem; opacity: .8; }
 .calc__fineprint { font-size: .8rem; color: var(--muted); margin-bottom: 18px; }
 .calc__actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 18px; }
 

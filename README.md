@@ -116,13 +116,34 @@ de sleutel wordt vanuit Cloudflare gebruikt, niet vanuit de browser).
 
 Om zeker onder de 10.000 gratis routes per maand van Google te blijven:
 
-- **Dagteller:** hoogstens `DAILY_GOOGLE_LIMIT` vragen aan Google per dag (in
-  `wrangler.jsonc`, standaard 300, dus hoogstens 9.300 per maand). Daarboven vraagt het
-  script niets meer aan Google en antwoordt het `dagelijks_maximum`.
-- **Geheugen:** de vaste rit Moda ↔ luchthaven wordt een week onthouden, zodat een
-  prijsberekening meestal maar één vraag aan Google kost.
+- **Maandteller:** hoogstens `MONTHLY_GOOGLE_LIMIT` vragen per maand (standaard 9.500),
+  geteld in Amerikaanse westkusttijd zoals Google. Drukke zomerdagen mogen zo meer
+  gebruiken dan rustige.
+- **Dagrem tegen misbruik:** hoogstens `DAILY_GOOGLE_LIMIT` per dag (standaard 1.000).
+  Is een van beide op, dan vraagt het script niets meer aan Google en antwoordt het
+  `maximum_bereikt`; de calculator verwijst dan naar de telefoon.
+- **Geheugen:** de vaste rit Moda ↔ luchthaven wordt een week onthouden, elke rit langs
+  een klant 30 dagen. Opnieuw rekenen voor hetzelfde adres kost dus niets en geeft
+  dezelfde km.
 
-Beide zitten in een Durable Object (`RouteBudget`), zodat de teller overal exact klopt.
+Alles zit in een Durable Object (`RouteBudget`), zodat de tellers overal exact kloppen.
+
+### Hoe de prijs berekend wordt
+
+Afgesproken met Moda (december 2026), uitgewerkt in `public/assets/js/calculator.js`.
+De bedragen staan in `public/content/prices.json` en zijn aan te passen in `/admin/`.
+
+1. Elke rit begint bij Moda. Elke luchthaven heeft een vaste prijs voor 2 personen.
+2. **Omweg** = snelste route Moda → klant → luchthaven, min de snelste route Moda →
+   luchthaven. Bij ophalen aan de luchthaven omgekeerd (luchthaven → klant → Moda).
+3. Tot **15 km** omweg blijft het de vaste prijs; elke km daarboven kost **€ 1**.
+4. **€ 5 per extra persoon**, per rit.
+5. **Tussenstop € 10**, of **€ 5** met dezelfde postcode als het adres. De km via de
+   tussenstop tellen mee in de omweg (bij heen en terug op de heenrit).
+6. **Heen en terug** = twee ritten opgeteld, zonder korting.
+7. Geen afstandsgrens. Het **totaal wordt afgerond op € 5** (122 → 120, 123 → 125).
+
+De km en de opbouw van de prijs gaan mee in de aanvraagmail.
 
 Bij een overdracht maakt de nieuwe eigenaar een eigen Google-project en sleutel aan, en
 vervang je alleen die ene waarde in Cloudflare. Aan de code verandert niets.

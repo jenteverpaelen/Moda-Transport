@@ -17,16 +17,21 @@
    sturen geen tijdstip mee. File op het moment van de aanvraag
    verandert de route en dus de prijs nooit.
 
-   Kosten: Google geeft 10.000 routes per maand gratis. Twee dingen
+   Kosten: Google geeft 10.000 routes per maand gratis. Drie dingen
    houden ons daar zeker onder:
-   1. Een dagteller: hoogstens DAILY_GOOGLE_LIMIT vragen aan Google
-      per dag (standaard 300, dus hoogstens 9.300 per maand). Is het
-      maximum bereikt, dan vraagt het script niets meer aan Google en
-      antwoordt het "dagelijks_maximum".
-   2. De vaste rit Moda <-> luchthaven wordt een week onthouden, zodat
-      een prijsberekening meestal maar één vraag aan Google kost.
-   Beide zitten in één Durable Object (RouteBudget), zodat de teller
-   overal ter wereld exact klopt.
+   1. Een maandteller: hoogstens MONTHLY_GOOGLE_LIMIT vragen aan Google
+      per maand (standaard 9.500). Google telt per maand in Amerikaanse
+      westkusttijd, dus wij ook. Drukke zomerdagen mogen zo meer
+      gebruiken dan rustige.
+   2. Een dagrem tegen misbruik: hoogstens DAILY_GOOGLE_LIMIT per dag
+      (standaard 1.000). Is een van beide op, dan vraagt het script niets
+      meer aan Google en antwoordt het "maximum_bereikt".
+   3. Geheugen: de vaste rit Moda <-> luchthaven wordt een week
+      onthouden, en elke rit langs een klant 30 dagen. Rekent een klant
+      opnieuw (ander aantal personen, later terug), dan kost dat niets
+      en krijgt hetzelfde adres dezelfde km.
+   Alles zit in één Durable Object (RouteBudget), zodat de tellers
+   overal ter wereld exact kloppen.
 
    De Google-sleutel staat als geheime waarde GOOGLE_MAPS_API_KEY
    bij de Worker in Cloudflare, nooit in de code of de website.
@@ -41,12 +46,21 @@ const MODA = { lat: 51.0271799, lon: 5.2654197 };
 // aan het goedkoopste tarief.
 const MAX_VIA = 6;
 
-// Standaard dagmaximum aan vragen naar Google. Aan te passen zonder
-// code via de variabele DAILY_GOOGLE_LIMIT in wrangler.jsonc.
-const DEFAULT_DAILY_LIMIT = 300;
+// Standaard maxima aan vragen naar Google. Aan te passen zonder code
+// via MONTHLY_GOOGLE_LIMIT en DAILY_GOOGLE_LIMIT in wrangler.jsonc.
+const DEFAULT_MONTHLY_LIMIT = 9500;
+const DEFAULT_DAILY_LIMIT = 1000;
 
-// Hoe lang de vaste rit Moda <-> luchthaven onthouden wordt.
-const DIRECT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// Hoe lang de vaste rit Moda <-> luchthaven en een rit langs een klant
+// onthouden worden.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DIRECT_TTL_MS = 7 * DAY_MS;
+const ROUTE_TTL_MS = 30 * DAY_MS;
+
+// Google telt zijn gratis maand in Amerikaanse westkusttijd.
+const GOOGLE_DAY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 const GOOGLE_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
@@ -82,24 +96,30 @@ async function handleRoute(request, env, url) {
 
   const direct = back ? [airport, MODA] : [MODA, airport];
   const full = back ? [airport, ...via, MODA] : [MODA, ...via, airport];
-  const directKey = (back ? "back:" : "out:") + airport.lat + "," + airport.lon;
-  const limit = parseInt(env.DAILY_GOOGLE_LIMIT, 10) || DEFAULT_DAILY_LIMIT;
+  const pt = (p) => p.lat + "," + p.lon;
+  const directKey = (back ? "back:" : "out:") + pt(airport);
+  const routeKey = via.length ? directKey + ">" + via.map(pt).join("|") : null;
+  const limits = {
+    month: parseInt(env.MONTHLY_GOOGLE_LIMIT, 10) || DEFAULT_MONTHLY_LIMIT,
+    day: parseInt(env.DAILY_GOOGLE_LIMIT, 10) || DEFAULT_DAILY_LIMIT,
+  };
 
-  // Eerst bij de teller langs: is de vaste rit al gekend, en mogen
-  // we vandaag nog genoeg vragen aan Google stellen?
+  // Eerst bij de teller langs: wat is al gekend, en mogen we nog genoeg
+  // vragen aan Google stellen?
   const budget = env.ROUTE_BUDGET.get(env.ROUTE_BUDGET.idFromName("google"));
-  const plan = await budget.reserve(directKey, via.length > 0, limit);
+  const plan = await budget.reserve(directKey, routeKey, limits);
   if (!plan.allowed) {
-    return json({ ok: false, error: "dagelijks_maximum" }, 429);
+    return json({ ok: false, error: "maximum_bereikt" }, 429);
   }
 
   try {
     const [d0, d1] = await Promise.all([
       plan.direct ? plan.direct : googleRoute(env, direct),
-      via.length ? googleRoute(env, full) : null,
+      !routeKey ? null : plan.route ? plan.route : googleRoute(env, full),
     ]);
-    if (!d0 || (via.length && !d1)) return json({ ok: false, error: "geen_route" }, 422);
-    if (!plan.direct) await budget.saveDirect(directKey, d0);
+    if (!d0 || (routeKey && !d1)) return json({ ok: false, error: "geen_route" }, 422);
+    if (!plan.direct) await budget.save("d:" + directKey, d0);
+    if (routeKey && !plan.route) await budget.save("r:" + routeKey, d1);
 
     const body = {
       ok: true,
@@ -122,30 +142,33 @@ async function handleRoute(request, env, url) {
 /* Teller en geheugen. Er bestaat er precies één ("google"), dus alle
    aanvragen van overal komen hier na elkaar langs. */
 export class RouteBudget extends DurableObject {
-  /* Kijkt of de vaste rit al gekend is, telt hoeveel vragen aan Google
-     nodig zijn, en boekt die alleen als het dagmaximum het toelaat. */
-  async reserve(directKey, needsRoute, limit) {
+  /* Kijkt wat al gekend is (vaste rit, rit langs de klant), telt hoeveel
+     vragen aan Google dan nog nodig zijn, en boekt die alleen als het
+     maand- en dagmaximum het toelaten. */
+  async reserve(directKey, routeKey, limits) {
     const now = Date.now();
-    const stored = await this.ctx.storage.get("d:" + directKey);
-    const direct = stored && now - stored.at < DIRECT_TTL_MS ? { km: stored.km, min: stored.min } : null;
-    const calls = (direct ? 0 : 1) + (needsRoute ? 1 : 0);
+    const fresh = (v, ttl) => (v && now - v.at < ttl ? { km: v.km, min: v.min } : null);
+    const direct = fresh(await this.ctx.storage.get("d:" + directKey), DIRECT_TTL_MS);
+    const route = routeKey ? fresh(await this.ctx.storage.get("r:" + routeKey), ROUTE_TTL_MS) : null;
+    const calls = (direct ? 0 : 1) + (routeKey && !route ? 1 : 0);
+    if (calls === 0) return { allowed: true, direct, route, calls };
 
-    const day = new Date(now).toISOString().slice(0, 10);
-    const counter = (await this.ctx.storage.get("count")) || { day, used: 0 };
-    if (counter.day !== day) {
-      counter.day = day;
-      counter.used = 0;
+    const day = GOOGLE_DAY.format(new Date(now));   // "2026-12-09"
+    const month = day.slice(0, 7);                  // "2026-12"
+    const c = (await this.ctx.storage.get("counts")) || { month, monthUsed: 0, day, dayUsed: 0 };
+    if (c.month !== month) { c.month = month; c.monthUsed = 0; }
+    if (c.day !== day) { c.day = day; c.dayUsed = 0; }
+    if (c.monthUsed + calls > limits.month || c.dayUsed + calls > limits.day) {
+      return { allowed: false, direct, route, calls: 0 };
     }
-    if (counter.used + calls > limit) {
-      return { allowed: false, direct, calls: 0 };
-    }
-    counter.used += calls;
-    await this.ctx.storage.put("count", counter);
-    return { allowed: true, direct, calls };
+    c.monthUsed += calls;
+    c.dayUsed += calls;
+    await this.ctx.storage.put("counts", c);
+    return { allowed: true, direct, route, calls };
   }
 
-  async saveDirect(directKey, d) {
-    await this.ctx.storage.put("d:" + directKey, { km: d.km, min: d.min, at: Date.now() });
+  async save(key, d) {
+    await this.ctx.storage.put(key, { km: d.km, min: d.min, at: Date.now() });
   }
 }
 

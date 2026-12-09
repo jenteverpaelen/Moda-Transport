@@ -145,6 +145,7 @@ document.addEventListener("DOMContentLoaded", () => {
       "🗓️ Datum & tijd": data.date || "-",
       "👥 Aantal personen": data.pax || "-",
       "📝 Opmerkingen": data.notes || "-",
+      "💶 Prijs volgens de calculator": data.prijsberekening || "-",
     };
 
     fetch("https://api.web3forms.com/submit", {
@@ -172,7 +173,8 @@ document.addEventListener("DOMContentLoaded", () => {
           `Bestemming: ${data.to}\n` +
           `Datum & tijd: ${data.date}\n` +
           `Aantal personen: ${data.pax}\n` +
-          `Opmerkingen: ${data.notes || "-"}\n`
+          `Opmerkingen: ${data.notes || "-"}\n` +
+          `Prijs volgens de calculator: ${data.prijsberekening || "-"}\n`
         );
         const to = window.MODA_EMAIL || "info@moda-sneltransport.be";
         window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
