@@ -1,0 +1,97 @@
+# =============================================================
+#  Beheerscherm van Moda Transport  (Sveltia CMS)
+# -------------------------------------------------------------
+#  Wat hier staat, bepaalt wat er op /admin/ aan te passen is:
+#  prijzen, contactgegevens en reviews. Wat je opslaat, gaat als
+#  gewoon bestand naar GitHub (public/content/*.json), en Cloudflare
+#  zet de site daarna binnen een paar minuten vanzelf opnieuw online.
+#
+#  Inloggen kan op twee manieren:
+#  - "Sign In with GitHub": werkt zodra het inlogscriptje op Cloudflare
+#    staat (base_url hieronder). Zie ADMIN.md.
+#  - "Sign In Using Access Token": werkt altijd, met een persoonlijke
+#    GitHub-token. Ook in ADMIN.md.
+# =============================================================
+
+backend:
+  name: github
+  repo: jenteverpaelen/Moda-Transport
+  # De branch die Cloudflare bouwt en online zet.
+  branch: claude/moda-transport-website-xo8e61
+  # Adres van het inlogscriptje op Cloudflare Workers (zie ADMIN.md).
+  base_url: https://sveltia-cms-auth.jenteverpaelen2.workers.dev
+
+# Foto's die via het beheerscherm toegevoegd worden.
+media_folder: "public/assets/images"
+public_folder: "/assets/images"
+
+site_url: https://transportdemo.vpsites.be
+logo_url: /assets/images/moda-embleem.png
+
+collections:
+  # ───────────────────────── 1. Prijzen ─────────────────────────
+  - name: prijzen
+    label: "Prijzen"
+    delete: false
+    editor:
+      preview: false
+    files:
+      - name: prices
+        label: "Luchthavens & tarieven"
+        file: public/content/prices.json
+        fields:
+          - { name: basisprijs_personen, label: "Basisprijs geldt tot en met … personen", widget: number, value_type: int, min: 1 }
+          - { name: supplement_per_extra_persoon, label: "Supplement per extra persoon (€)", widget: number, value_type: int, min: 0 }
+          - { name: supplement_per_tussenstop, label: "Supplement per tussenstop (€)", widget: number, value_type: int, min: 0 }
+          - { name: heenterug_korting_procent, label: "Korting op heen én terug (%)", widget: number, value_type: int, min: 0, max: 100, hint: "0 = geen korting (heen en terug is 2 keer de enkele rit). Bv. 10 = 10% korting op een retour." }
+          - { name: km_straal, label: "Vaste prijs binnen … km van de zaak", widget: number, value_type: int, min: 1 }
+          - name: luchthavens
+            label: "Luchthavens"
+            label_singular: "Luchthaven"
+            widget: list
+            summary: "{{fields.label}}: € {{fields.price}}"
+            fields:
+              - { name: value, label: "Interne code (kleine letters, geen spaties)", widget: string, hint: "Bv. zaventem of charleroi. Bij een bestaande luchthaven liefst niet wijzigen." }
+              - { name: label, label: "Naam van de luchthaven (zoals getoond)", widget: string }
+              - { name: price, label: "Prijs enkele rit (€)", widget: number, value_type: int, min: 0 }
+
+  # ─────────────────────── 2. Contactgegevens ───────────────────────
+  - name: instellingen
+    label: "Contactgegevens"
+    delete: false
+    editor:
+      preview: false
+    files:
+      - name: settings
+        label: "Contact & WhatsApp"
+        file: public/content/settings.json
+        fields:
+          - { name: bedrijfsnaam, label: "Bedrijfsnaam", widget: string }
+          - { name: telefoon_weergave, label: "Telefoon (zoals getoond)", widget: string, hint: "Bv. 011 24 30 03" }
+          - { name: telefoon_link, label: "Telefoon (om te bellen)", widget: string, hint: "Met landcode, met + en zonder spaties. Bv. +3211243003" }
+          - { name: email, label: "E-mailadres", widget: string }
+          - { name: whatsapp_nummer, label: "WhatsApp-nummer", widget: string, hint: "Landcode zonder + en zonder spaties. Bv. 32470123456" }
+          - { name: whatsapp_bericht, label: "WhatsApp-startbericht", widget: text, hint: "De tekst die al klaarstaat als iemand op de WhatsApp-knop klikt." }
+          - { name: adres, label: "Adres van de zaak", widget: string, hint: "Straat en nummer, postcode en gemeente." }
+
+  # ─────────────────────────── 3. Reviews ───────────────────────────
+  - name: reviews
+    label: "Reviews"
+    delete: false
+    editor:
+      preview: false
+    files:
+      - name: reviews
+        label: "Klantenreviews"
+        file: public/content/reviews.json
+        fields:
+          - name: reviews
+            label: "Reviews"
+            label_singular: "Review"
+            widget: list
+            summary: "{{fields.name}} ({{fields.stars}} sterren), {{fields.date}}"
+            fields:
+              - { name: name, label: "Naam klant", widget: string }
+              - { name: stars, label: "Sterren", widget: number, value_type: int, min: 1, max: 5, default: 5 }
+              - { name: date, label: "Datum", widget: datetime, format: "YYYY-MM-DD", time_format: false, hint: "Bepaalt de volgorde: nieuwste eerst." }
+              - { name: text, label: "Reviewtekst", widget: text }

@@ -55,6 +55,9 @@ apart in **`public/content/`**, zodat je daarvoor niet in de HTML hoeft:
 
 Pas je zo'n bestand aan en push je het, dan zet Cloudflare de site vanzelf opnieuw online.
 
+Prijzen, contactgegevens en reviews kan je ook zonder code aanpassen, via het beheerscherm
+op **`/admin/`**. Hoe je daar inlogt, staat in **[ADMIN.md](ADMIN.md)**.
+
 > **Let op:** blijf bij geldige JSON — dubbele aanhalingstekens rond tekst, en geen komma
 > achter het laatste item. Klopt een bestand niet, dan valt de site netjes terug op de
 > waarden die in de code staan; er gaat dus niets stuk, maar je wijziging is niet zichtbaar.
