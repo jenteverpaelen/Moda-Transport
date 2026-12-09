@@ -143,6 +143,23 @@ h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.12; font-weight: 
 .nav__logo { height: 44px; width: auto; display: block; color: #fff; transition: height .4s var(--ease); }
 .nav.is-scrolled .nav__logo { height: 36px; }
 
+/* Het originele MODA TRANSPORT-logo van moda-sneltransport.be, onbewerkt.
+   Het bestand heeft een witte achtergrond, dus het staat op een wit plaatje
+   in plaats van dat het logo zelf aangepast wordt. Even hoog als voorheen. */
+.logo-plate {
+  display: inline-flex; align-items: center; line-height: 0;
+  background: #fff; border-radius: 8px; padding: 5px 9px;
+  transition: padding .4s var(--ease);
+  flex-shrink: 0;
+}
+.nav__brand { flex-shrink: 0; }
+.logo-plate img { max-width: none; }
+.logo-plate .nav__logo { height: 34px; }
+.nav.is-scrolled .logo-plate { padding: 4px 8px; }
+.nav.is-scrolled .logo-plate .nav__logo { height: 28px; }
+.logo-plate--footer { padding: 7px 12px; margin-bottom: 16px; }
+.logo-plate .footer__logo { height: 50px; margin-bottom: 0; }
+
 .nav__links { display: flex; align-items: center; gap: 30px; }
 .nav__links a { font-size: .96rem; font-weight: 500; color: var(--off); transition: color .25s; position: relative; }
 .nav__links a:not(.nav__cta)::after {
